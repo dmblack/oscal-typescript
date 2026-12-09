@@ -5,13 +5,14 @@
 TypeScript declarations generated directly from pinned NIST OSCAL JSON Schemas, with reproducible
 builds and explicit source provenance. Project code is MIT licensed.
 
-This repository separates three useful interfaces:
+This repository separates four useful interfaces:
 
 | Interface         | Contents                                                      |
 | ----------------- | ------------------------------------------------------------- |
 | Generator library | Verified NIST JSON Schema → TypeScript declaration text.      |
 | Full bundle       | Every supported exact OSCAL release and its available models. |
 | Per-major bundle  | Every supported exact release within one OSCAL major.         |
+| Exact release     | Only the models published for one exact OSCAL release.        |
 
 The current source pack covers **14 stable published releases, v1.0.0–v1.2.3, with 116 schemas**.
 NIST marks v1.0.5 as a prerelease, so it is excluded alongside release candidates and milestones.
@@ -35,10 +36,13 @@ import type { Document as CatalogDocument } from 'oscal-typescript/v1.0.0/catalo
 
 /** @description Select another exact release from the OSCAL-major-1 distribution. */
 import type { Document as AssessmentPlanDocument } from 'oscal-typescript-v1/v1.2.3/assessment-plan'
+
+/** @description Use the separate package containing only OSCAL 1.2.3. */
+import type { Document as ExactCatalogDocument } from 'oscal-typescript-v1.2.3/v1.2.3/catalog'
 ```
 
-Both interfaces preserve the full version in the import path. Package semver describes this
-library's API and implementation; it is independent of the OSCAL versions inside a package.
+Every interface preserves the full OSCAL version in the import path. Package versions identify
+a dated build snapshot, such as `2026.12.9-rc.1`; they are independent of the OSCAL versions inside.
 Future OSCAL 2.x gets a separate major-targeted package while remaining available in the full
 bundle. There is no implicit `latest` model alias or combined type claiming different releases
 are interchangeable.
@@ -58,7 +62,7 @@ Use the Node version in [.node-version](.node-version), then:
 npm ci --ignore-scripts
 npm test
 
-# @description Build every exact release into complete all-version and per-major distributions.
+# @description Build complete, per-major and separately downloadable exact-release distributions.
 npm run build
 
 # @description Pack, install and compile consumers against every generated model export.
@@ -72,13 +76,37 @@ npm run verify:reproducibility
 ```
 
 `dist/all` contains the complete `oscal-typescript` package. `dist/oscal-1` contains
-`oscal-typescript-v1`. `dist/archives` contains installable tarballs and their npm/toolchain receipt.
+`oscal-typescript-v1`. `dist/oscal-1.2.3` contains only OSCAL 1.2.3 as
+`oscal-typescript-v1.2.3`. `dist/archives` contains installable tarballs and their npm/toolchain receipt.
 Each package contains declarations, exact exports, source provenance and the
 matching upstream notices. `dist/receipt.json` binds the inputs, implementation/toolchain and
 every packaged file by digest. Generation is offline after dependency installation.
 
 Builds refuse to overwrite existing output. Use `npm run build -- --output .tmp/another-build`
 for a separate generation. The consumer verifier accepts the same `--output` directory.
+
+<!-- @section Releases @description Distinguishes dated rollups from separately tagged exact-version downloads. -->
+
+## Releases and downloads
+
+The candidate snapshot is **2026.12.9-rc.1**, reviewed against NIST's published stable inventory
+on 9 December 2026. The [dated rollup](https://github.com/dmblack/oscal-typescript/releases/tag/rollup/2026.12.9-rc.1)
+contains the full and per-major tarballs. Each supported OSCAL version also has its own release,
+such as [OSCAL 1.2.3](https://github.com/dmblack/oscal-typescript/releases/tag/oscal/v1.2.3/2026.12.9-rc.1).
+The candidate label applies to these TypeScript packages; their selected upstream OSCAL releases are stable.
+
+Download the desired `.tgz` and install it locally:
+
+```sh
+# @description Install the complete dated snapshot from its downloaded GitHub release asset.
+npm install ./oscal-typescript-2026.12.9-rc.1.tgz
+
+# @description Alternatively install only the OSCAL 1.2.3 declaration package.
+npm install ./oscal-typescript-v1.2.3-2026.12.9-rc.1.tgz
+```
+
+GitHub downloads do not imply npm registry availability. See the [release policy](docs/releases.md)
+for tag identities, compatibility limits and reproducible release preparation.
 
 <!-- @section Generator interface @description Documents the reusable source-to-declaration API without a workspace or publishing dependency. -->
 
@@ -93,7 +121,7 @@ const result = await generateDeclaration({
   schemaText,
   expectedSha256,
   sourceUrl,
-  name: 'Document'
+  name: 'Document',
 })
 ```
 

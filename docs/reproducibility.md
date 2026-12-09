@@ -90,6 +90,6 @@ maintained packing command produces reviewable tarballs without publishing them 
 
 `test:consumer` packs the actual generated packages, installs those tarballs in an isolated
 consumer using an exact local dependency lock, and type-checks every release/model import.
-It verifies the full and per-major packages agree on shared declarations and checks negative
+It verifies the full, per-major and exact-release packages agree on shared declarations and checks negative
 type assignments. This catches absent advertised symbols and unusable export paths; it does not
 replace JSON Schema validation or establish that every runtime constraint is expressible in types.

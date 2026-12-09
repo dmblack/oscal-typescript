@@ -6,6 +6,35 @@
 /** @section Canonical identifiers @description Restricts release and model names to safe exact-version export paths. */
 const RELEASE_PATTERN = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u
 const MODEL_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u
+/** SemVer-compatible snapshot identities reject empty identifiers and leading-zero prerelease numbers. */
+const VERSION_PATTERN =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u
+
+/**
+ * Identifies a complete, major, or exact-release package from its canonical output directory.
+ * @param {string} directory Immediate child directory of a completed build.
+ * @returns {{kind:string,name:string,major?:string,tag?:string}|null} Expected package identity, or null for unrelated directories.
+ */
+export function distributionIdentity(directory) {
+  if (directory === 'all') return { kind: 'all', name: 'oscal-typescript' }
+  if (typeof directory !== 'string' || !directory.startsWith('oscal-')) return null
+  const version = directory.slice(6)
+  if (RELEASE_PATTERN.test(`v${version}`)) {
+    return {
+      kind: 'release',
+      name: `oscal-typescript-v${version}`,
+      tag: `v${version}`
+    }
+  }
+  if (/^(0|[1-9]\d*)$/u.test(version)) {
+    return {
+      kind: 'major',
+      name: `oscal-typescript-v${version}`,
+      major: version
+    }
+  }
+  return null
+}
 
 /**
  * Orders exact text without depending on the host locale.
@@ -77,25 +106,22 @@ function modelNamespace(model) {
 }
 
 /**
- * Produces complete and per-OSCAL-major packages without changing declaration bytes.
- * Exact OSCAL versions remain explicit in every model export; package versions describe this
- * library's API independently of the upstream model versions. Returned packages remain private.
+ * Produces complete, per-OSCAL-major and exact-release packages without changing declaration bytes.
+ * Exact OSCAL versions remain explicit in every model export; package versions identify the
+ * dated build snapshot independently of upstream model versions. Returned packages remain private.
  *
  * @param {object} options Verified generation inputs and licensing text.
  * @param {Array<{tag:string,model:string,declaration:string,sourceSha256:string}>} options.declarations Exact declaration text and source identity, with optional JSON metadata.
- * @param {string} [options.version='0.1.0'] Independent library package version.
+ * @param {string} options.version Explicit SemVer-compatible build snapshot identity.
  * @param {string} options.licenseText Project MIT license, copied unchanged.
  * @param {Array<{tag:string,text:string}>} options.notices Original upstream license text for each exact release.
  * @returns {Array<{path:string,text:string}>} Complete file set relative to the output directory.
  */
-export function createDistributionFiles({ declarations, version = '0.1.0', licenseText, notices }) {
+export function createDistributionFiles({ declarations, version, licenseText, notices }) {
   if (!Array.isArray(declarations) || declarations.length === 0) {
     throw new Error('At least one generated declaration is required.')
   }
-  if (
-    typeof version !== 'string' ||
-    !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/u.test(version)
-  ) {
+  if (typeof version !== 'string' || !VERSION_PATTERN.test(version)) {
     throw new Error('The independent package version must be a semantic version.')
   }
   if (typeof licenseText !== 'string' || licenseText.trim().length === 0) {
@@ -160,7 +186,7 @@ export function createDistributionFiles({ declarations, version = '0.1.0', licen
     if (!noticeByTag.has(tag)) throw new Error(`Missing upstream license notice: ${tag}.`)
   }
 
-  /** @section Distribution assembly @description Reuses one verified declaration text for the all-version package and its matching major package. */
+  /** @section Distribution assembly @description Reuses verified declaration bytes across complete, major and exact-release packages. */
   const majors = [
     ...new Set(
       tags.map(
@@ -173,15 +199,33 @@ export function createDistributionFiles({ declarations, version = '0.1.0', licen
     (left, right) => (BigInt(left) > BigInt(right) ? 1 : -1)
   )
   const distributions = [
-    { directory: 'all', name: 'oscal-typescript', rows },
+    {
+      directory: 'all',
+      name: 'oscal-typescript',
+      description: 'All supported OSCAL releases',
+      rows
+    },
     ...majors.map(
       /** @param {string} major OSCAL major. @returns {object} Matching package identity and compiler output. */
       (major) => ({
         directory: `oscal-${major}`,
         name: `oscal-typescript-v${major}`,
+        description: `OSCAL major ${major}`,
         rows: rows.filter(
           /** @param {object} row Verified declaration. @returns {boolean} Whether its release belongs to this major. */
           (row) => RELEASE_PATTERN.exec(row.tag)[1] === major
+        )
+      })
+    ),
+    ...tags.map(
+      /** @param {string} tag Exact OSCAL release. @returns {object} Package containing only this release's declarations. */
+      (tag) => ({
+        directory: `oscal-${tag.slice(1)}`,
+        name: `oscal-typescript-${tag}`,
+        description: `OSCAL ${tag}`,
+        rows: rows.filter(
+          /** @param {object} row Verified declaration. @returns {boolean} Whether its exact release matches. */
+          (row) => row.tag === tag
         )
       })
     )
@@ -196,7 +240,10 @@ export function createDistributionFiles({ declarations, version = '0.1.0', licen
         )
       )
     ].sort(compareReleases)
-    const exports = { '.': { types: './index.d.ts' }, './manifest.json': './manifest.json' }
+    const exports = {
+      '.': { types: './index.d.ts' },
+      './manifest.json': './manifest.json'
+    }
     const releases = []
     const metadata = []
     const rootLines = [
@@ -223,7 +270,10 @@ export function createDistributionFiles({ declarations, version = '0.1.0', licen
         const declarationPath = `${tag}/${row.model}.d.ts`
         exports[`./${tag}/${row.model}`] = { types: `./${declarationPath}` }
         versionLines.push(`export type * as ${modelNamespace(row.model)} from './${row.model}.js';`)
-        files.push({ path: `${distribution.directory}/${declarationPath}`, text: row.declaration })
+        files.push({
+          path: `${distribution.directory}/${declarationPath}`,
+          text: row.declaration
+        })
         const { declaration, ...identity } = row
         metadata.push({ ...identity, path: declarationPath })
       }
@@ -236,7 +286,10 @@ export function createDistributionFiles({ declarations, version = '0.1.0', licen
         text: noticeByTag.get(tag)
       })
     }
-    files.push({ path: `${distribution.directory}/index.d.ts`, text: `${rootLines.join('\n')}\n` })
+    files.push({
+      path: `${distribution.directory}/index.d.ts`,
+      text: `${rootLines.join('\n')}\n`
+    })
     files.push({
       path: `${distribution.directory}/manifest.json`,
       text: jsonText({ version: '1', releases, declarations: metadata })
@@ -252,7 +305,7 @@ export function createDistributionFiles({ declarations, version = '0.1.0', licen
         name: distribution.name,
         version,
         private: true,
-        description: `${distribution.directory === 'all' ? 'All supported OSCAL releases' : `OSCAL major ${distribution.directory.slice(6)}`} as exact-version TypeScript declarations generated from pinned NIST schemas.`,
+        description: `${distribution.description} as exact-version TypeScript declarations generated from pinned NIST schemas.`,
         type: 'module',
         license: 'MIT',
         sideEffects: false,

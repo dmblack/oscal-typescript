@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-/** @file Packs generated all-version and per-major distributions with a receipt binding tarballs to their generation. */
+/** @file Packs complete, major and exact-release distributions with a receipt binding tarballs to their generation. */
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { canonicalJson, compareStrings, sha256 } from '../src/sources.mjs'
+import { distributionIdentity } from '../src/distributions.mjs'
 
 /** Maintained output location resolves independently of the caller directory. */
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
@@ -18,7 +19,9 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url))
  */
 async function inventory(root, prefix) {
   const files = []
-  for (const entry of await readdir(join(root, prefix), { withFileTypes: true })) {
+  for (const entry of await readdir(join(root, prefix), {
+    withFileTypes: true
+  })) {
     const path = `${prefix}/${entry.name}`
     if (entry.isDirectory()) files.push(...(await inventory(root, path)))
     else if (entry.isFile()) files.push(path)
@@ -83,7 +86,8 @@ export async function packDistributions({ output, destination }) {
   const packerSha256 = sha256(await readFile(fileURLToPath(import.meta.url)))
   const entries = (await readdir(generation, { withFileTypes: true }))
     .filter(
-      (entry) => entry.isDirectory() && (entry.name === 'all' || /^oscal-\d+$/u.test(entry.name))
+      /** @param {import('node:fs').Dirent} entry Build output entry. @returns {boolean} Whether this is a supported package directory. */
+      (entry) => entry.isDirectory() && distributionIdentity(entry.name) !== null
     )
     .map((entry) => entry.name)
     .sort(compareStrings)
@@ -91,7 +95,9 @@ export async function packDistributions({ output, destination }) {
   await verifyGeneration(generation, JSON.parse(generationReceipt), entries)
   await mkdir(archives)
   const npmBinary = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-  const npmVersion = execFileSync(npmBinary, ['--version'], { encoding: 'utf8' }).trim()
+  const npmVersion = execFileSync(npmBinary, ['--version'], {
+    encoding: 'utf8'
+  }).trim()
   const artifacts = []
   for (const entry of entries) {
     const results = JSON.parse(
@@ -127,7 +133,9 @@ export async function packDistributions({ output, destination }) {
   }
   if (packerSha256 !== sha256(await readFile(fileURLToPath(import.meta.url))))
     throw new Error('Packer changed during archive generation.')
-  await writeFile(join(archives, 'archives.json'), canonicalJson(receipt), { flag: 'wx' })
+  await writeFile(join(archives, 'archives.json'), canonicalJson(receipt), {
+    flag: 'wx'
+  })
   return receipt
 }
 

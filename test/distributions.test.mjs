@@ -1,7 +1,7 @@
 /** @file Exercises exact-version distribution coverage, shared declaration identity, and release failures. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createDistributionFiles } from '../src/distributions.mjs'
+import { createDistributionFiles, distributionIdentity } from '../src/distributions.mjs'
 
 /**
  * Creates deliberately colliding model-local helper names for distinct source model envelopes.
@@ -24,6 +24,7 @@ function declaration(tag, model) {
  */
 function fixture() {
   return {
+    version: '2026.12.9-rc.1',
     declarations: [
       declaration('v1.0.0', 'catalog'),
       declaration('v1.2.3', 'catalog'),
@@ -97,8 +98,10 @@ test(
     assert.equal(major.name, 'oscal-typescript-v1')
     assert.equal(all.private, true)
     assert.equal(major.private, true)
-    assert.equal(all.version, '0.1.0')
-    assert.deepEqual(all.exports['./v1.0.0/catalog'], { types: './v1.0.0/catalog.d.ts' })
+    assert.equal(all.version, '2026.12.9-rc.1')
+    assert.deepEqual(all.exports['./v1.0.0/catalog'], {
+      types: './v1.0.0/catalog.d.ts'
+    })
     assert.deepEqual(all.exports['./v1.2.3/assessment-plan'], {
       types: './v1.2.3/assessment-plan.d.ts'
     })
@@ -123,6 +126,63 @@ test(
     }
   }
 )
+
+/** Exact-release downloads must preserve all source models while excluding other OSCAL releases. */
+test('exact-release packages isolate one OSCAL version and share the rollup snapshot identity', () => {
+  const input = fixture()
+  const files = createDistributionFiles(input)
+  for (const tag of ['v1.0.0', 'v1.2.3', 'v2.0.0']) {
+    const directory = `oscal-${tag.slice(1)}`
+    const manifest = JSON.parse(fileText(files, `${directory}/manifest.json`))
+    const metadata = JSON.parse(fileText(files, `${directory}/package.json`))
+    const expected = input.declarations.filter(
+      /** @param {object} row Synthetic declaration. @returns {boolean} Whether it belongs to the selected release. */
+      (row) => row.tag === tag
+    )
+    assert.equal(metadata.name, `oscal-typescript-${tag}`)
+    assert.equal(metadata.version, input.version)
+    assert.equal(metadata.private, true)
+    assert.equal(manifest.releases.length, 1)
+    assert.equal(manifest.releases[0].tag, tag)
+    assert.equal(manifest.declarations.length, expected.length)
+    assert.equal(
+      fileText(files, `${directory}/notices/${tag}.LICENSE.md`),
+      input.notices.find(
+        /** @param {object} notice Original fixture notice. @returns {boolean} Whether it matches the selected release. */
+        (notice) => notice.tag === tag
+      ).text
+    )
+    for (const row of expected)
+      assert.equal(fileText(files, `${directory}/${tag}/${row.model}.d.ts`), row.declaration)
+    for (const key of Object.keys(metadata.exports))
+      if (key !== '.' && key !== './manifest.json')
+        assert.ok(key === `./${tag}` || key.startsWith(`./${tag}/`))
+  }
+})
+
+/** Snapshot versions must be explicit and conform to SemVer so npm cannot reinterpret invalid identities. */
+test('rejects malformed snapshot versions and classifies only canonical distribution directories', () => {
+  for (const version of [undefined, '1.2.3-01', '1.2.3-rc..1', '1.2.3-.rc', '1.2.3-rc.']) {
+    assert.throws(
+      /** @returns {object[]} Attempts distribution assembly with an invalid snapshot version. */
+      () => createDistributionFiles({ ...fixture(), version }),
+      /semantic version/u
+    )
+  }
+  assert.ok(createDistributionFiles({ ...fixture(), version: '1.2.3+build.7' }).length > 0)
+  assert.deepEqual(distributionIdentity('oscal-1.2.3'), {
+    kind: 'release',
+    name: 'oscal-typescript-v1.2.3',
+    tag: 'v1.2.3'
+  })
+  assert.deepEqual(distributionIdentity('oscal-1'), {
+    kind: 'major',
+    name: 'oscal-typescript-v1',
+    major: '1'
+  })
+  for (const directory of ['oscal-01', 'oscal-1.02.3', 'oscal-1.2', 'oscal-1.2.3-rc.1', 'archives'])
+    assert.equal(distributionIdentity(directory), null)
+})
 
 test(
   'distribution assembly rejects duplicate source identities and missing original notices',

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** @file Builds complete all-version and per-OSCAL-major packages from frozen NIST sources, failing before publication on any error. */
+/** @file Builds complete, major and exact-release packages from frozen NIST sources, failing before publication on any error. */
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import ts from 'typescript'
+import { distributionIdentity } from '../src/distributions.mjs'
 
 /** @section Host paths @description Locates the project independently of the caller's working directory. */
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -118,7 +119,7 @@ function packageFile(directory, relativePath) {
 }
 
 /**
- * Confirms each exact declaration is shipped once in the full package and once in its major package.
+ * Confirms each declaration ships identically in the complete, matching major and exact-release packages.
  * @param {Array<{directory:string,packageJson:object,manifest:object}>} packages Discovered generated packages.
  * @returns {Promise<void>} Resolves after exact byte comparisons and coverage checks.
  */
@@ -136,33 +137,49 @@ async function verifySharedDeclarations(packages) {
     allRows.set(key, row)
   }
   if (allRows.size === 0) throw new Error('The complete distribution contains no declarations.')
-  const matched = new Set()
+  const matched = { major: new Set(), release: new Set() }
   for (const selected of packages) {
     if (selected === complete) continue
-    const major = /^oscal-(0|[1-9]\d*)$/u.exec(path.basename(selected.directory))?.[1]
-    if (major === undefined || selected.packageJson.name !== `oscal-typescript-v${major}`)
-      throw new Error('Major distribution identity does not match its directory.')
+    const identity = distributionIdentity(path.basename(selected.directory))
+    if (
+      !identity ||
+      identity.kind === 'all' ||
+      selected.packageJson.name !== identity.name ||
+      selected.packageJson.version !== complete.packageJson.version
+    )
+      throw new Error('Distribution identity or snapshot version does not match its directory.')
+    const expected = [...allRows.values()].filter(
+      /** @param {object} row Complete-package declaration. @returns {boolean} Whether this narrower package must include it. */
+      (row) =>
+        identity.kind === 'major'
+          ? row.tag.startsWith(`v${identity.major}.`)
+          : row.tag === identity.tag
+    )
+    if (!expected.length || selected.manifest.declarations?.length !== expected.length)
+      throw new Error(`Incomplete ${identity.kind} distribution: ${identity.name}.`)
     for (const row of selected.manifest.declarations ?? []) {
       const key = `${row.tag}/${row.model}`
       const fullRow = allRows.get(key)
       if (
         !fullRow ||
-        !row.tag.startsWith(`v${major}.`) ||
-        matched.has(key) ||
+        !(identity.kind === 'major'
+          ? row.tag.startsWith(`v${identity.major}.`)
+          : row.tag === identity.tag) ||
+        matched[identity.kind].has(key) ||
         fullRow.sourceSha256 !== row.sourceSha256
       ) {
-        throw new Error(`Major distribution contains an unmatched declaration: ${key}.`)
+        throw new Error(`${identity.kind} distribution contains an unmatched declaration: ${key}.`)
       }
       const fullBytes = await readFile(packageFile(complete.directory, fullRow.path))
       const majorBytes = await readFile(packageFile(selected.directory, row.path))
       if (!fullBytes.equals(majorBytes))
         throw new Error(`Declaration bytes differ between distributions: ${key}.`)
-      matched.add(key)
+      matched[identity.kind].add(key)
     }
   }
-  if (matched.size !== allRows.size)
+  if (matched.major.size !== allRows.size || matched.release.size !== allRows.size)
     throw new Error(
-      'Per-major distributions do not cover the complete exact-version declaration set.'
+      'Major and exact-release distributions must each cover the complete declaration set.'
     )
 }
 
@@ -198,7 +215,11 @@ async function writeConsumerLock(consumer, packages) {
     lockfileVersion: 3,
     requires: true,
     packages: {
-      '': { name: packageJson.name, version: packageJson.version, dependencies },
+      '': {
+        name: packageJson.name,
+        version: packageJson.version,
+        dependencies
+      },
       ...locked
     }
   }
@@ -215,10 +236,33 @@ async function writeConsumerLock(consumer, packages) {
  */
 async function compileConsumer(consumer, packages) {
   const lines = ['/** Isolated compile-time coverage of every exact-version Document export. */']
+  const complete = packages.find(
+    /** @param {object} entry Installed package. @returns {boolean} Whether it contains every supported release. */
+    (entry) => entry.packageJson.name === 'oscal-typescript'
+  )
   let count = 0
   for (const entry of packages) {
     const packageIndex = count
     lines.push(`import type * as Package_${packageIndex} from '${entry.packageJson.name}';`)
+    const covered = new Set(
+      entry.manifest.declarations.map(
+        /** @param {object} row Package-local declaration. @returns {string} Exact release/model identity. */
+        (row) => `${row.tag}/${row.model}`
+      )
+    )
+    const excluded = complete.manifest.declarations.find(
+      /** @param {object} row Complete-package declaration. @returns {boolean} Whether this package must exclude it. */
+      (row) => !covered.has(`${row.tag}/${row.model}`)
+    )
+    if (excluded) {
+      lines.push('/** A release outside the selected package coverage must remain unavailable. */')
+      lines.push(
+        '// @ts-expect-error This exact OSCAL release is not included in the selected package.'
+      )
+      lines.push(
+        `import type { Document as Excluded_${packageIndex} } from '${entry.packageJson.name}/${excluded.tag}/${excluded.model}';`
+      )
+    }
     for (const release of entry.manifest.releases ?? []) {
       lines.push(
         `import type * as Release_${packageIndex}_${release.tag.replaceAll('.', '_')} from '${entry.packageJson.name}/${release.tag}';`
@@ -310,8 +354,7 @@ export async function verifyConsumers({ output = path.join(PROJECT_ROOT, 'dist')
   const names = entries
     .filter(
       /** @param {import('node:fs').Dirent} entry Output directory entry. @returns {boolean} Whether this is a generated package. */
-      (entry) =>
-        entry.isDirectory() && (entry.name === 'all' || /^oscal-(0|[1-9]\d*)$/u.test(entry.name))
+      (entry) => entry.isDirectory() && distributionIdentity(entry.name) !== null
     )
     .map(
       /** @param {import('node:fs').Dirent} entry Selected package directory. @returns {string} Package-local directory name. */

@@ -21,6 +21,8 @@ jobs:
       - run: npm run test:consumer
       - run: npm run verify:reproducibility
       - run: npm run pack:distributions
+      # @description Check candidate asset selection and provenance without publishing to GitHub.
+      - run: npm run release:prepare
       # @description Retain complete generated package directories and evidence for review without registry publication.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
