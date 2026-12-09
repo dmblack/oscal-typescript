@@ -1,0 +1,29 @@
+# @description Verify all locked OSCAL versions, installed consumer imports and independent reproducibility before accepting changes.
+name: Verify OSCAL TypeScript
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  declarations:
+    runs-on: ubuntu-24.04
+    steps:
+      # @description Pin actions and the maintained Node version for a repeatable fresh checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:consumer
+      - run: npm run verify:reproducibility
+      - run: npm run pack:distributions
+      # @description Retain complete generated package directories and evidence for review without registry publication.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oscal-typescript-distributions
+          path: dist/
+          if-no-files-found: error

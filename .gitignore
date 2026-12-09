@@ -1,0 +1,8 @@
+# @description Exclude installations, staging and locally rebuilt evidence from source control.
+node_modules/
+.tmp/
+dist/
+*.tgz
+*.log
+.env
+.env.*

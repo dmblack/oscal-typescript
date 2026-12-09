@@ -1,0 +1,13 @@
+Project implementation and generated declaration wrappers are MIT licensed.
+
+vendor/oscal contains unchanged NIST OSCAL source schemas and their original
+release-specific LICENSE.md notices. Those upstream terms remain in force;
+the root MIT license does not replace them.
+
+Generated distributions retain the matching upstream notices for every
+included OSCAL release. Source URLs and byte digests are recorded in
+sources.lock.json and generated package manifests.
+
+The generator boundary was extracted from OSCAL Ops commit 5c76cdf.
+No application content, private repository history or Ops-generated schema
+types are included as source inputs.

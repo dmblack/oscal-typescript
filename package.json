@@ -1,0 +1,38 @@
+{
+  "name": "oscal-typescript-generator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reproducible TypeScript declarations generated directly from pinned NIST OSCAL JSON Schemas.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "exports": {
+    ".": {
+      "types": "./types/generator.d.ts",
+      "import": "./src/generator.mjs"
+    }
+  },
+  "files": [
+    "src",
+    "types",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "sources:acquire": "node scripts/acquire-sources.mjs",
+    "build": "node scripts/build.mjs",
+    "pack:distributions": "node scripts/pack.mjs",
+    "verify:reproducibility": "node scripts/verify-reproducibility.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:consumer": "node scripts/verify-consumers.mjs"
+  },
+  "dependencies": {
+    "json-schema-to-typescript": "15.0.4"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
